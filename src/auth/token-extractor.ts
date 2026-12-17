@@ -17,7 +17,13 @@ import {
 } from './session-store.js';
 import { extractTmpAuthResourceToken } from './tmp-auth-tokens.js';
 import { parseJwtProfile, type UserProfile } from '../utils/parsers.js';
-import { MRI_TYPE_PREFIX, ORGID_PREFIX, MRI_ORGID_PREFIX, MAX_DEBUG_CONFIG_VALUE_LENGTH } from '../constants.js';
+import {
+  MRI_TYPE_PREFIX,
+  ORGID_PREFIX,
+  MRI_ORGID_PREFIX,
+  MAX_DEBUG_CONFIG_VALUE_LENGTH,
+  TEAMS_PERSONAL_HOST,
+} from '../constants.js';
 
 // ============================================================================
 // JWT Utilities
@@ -291,6 +297,7 @@ export function extractTeamsToken(state?: SessionState): TeamsTokenInfo | null {
  * It has scope: https://api.spaces.skype.com/Authorization.ReadWrite
  */
 export function extractSkypeSpacesToken(state?: SessionState): string | null {
+  const isPersonal = extractRegionConfig(state)?.teamsBaseUrl.includes(TEAMS_PERSONAL_HOST) ?? false;
   const classic = withLocalStorage(state, (localStorage) => {
     let bestCandidate: { token: string; expiry: Date } | null = null;
 
@@ -299,8 +306,11 @@ export function extractSkypeSpacesToken(state?: SessionState): string | null {
         const entry = JSON.parse(item.value);
         if (!entry.target || !isJwtToken(entry.secret)) continue;
 
-        // Look for api.spaces.skype.com token
-        if (!entry.target.includes('api.spaces.skype.com')) continue;
+        // Commercial Teams uses api.spaces.skype.com; personal Teams exposes the
+        // equivalent middle-tier token for mtsvc.fl.teams.microsoft.com.
+        const isSpaces = entry.target.includes('api.spaces.skype.com');
+        const isPersonalMt = isPersonal && entry.target.includes('mtsvc.fl.teams.microsoft.com');
+        if (!isSpaces && !isPersonalMt) continue;
 
         const payload = decodeJwtPayload(entry.secret);
         if (!payload?.exp || typeof payload.exp !== 'number') continue;
@@ -324,8 +334,11 @@ export function extractSkypeSpacesToken(state?: SessionState): string | null {
 
   if (classic) return classic;
 
-  // New Teams: encrypted tmp.auth Token for api.spaces.skype.com
-  return extractTmpAuthResourceToken('api.spaces.skype.com', state)?.token ?? null;
+  // New Teams: encrypted tmp.auth Token for api.spaces.skype.com (commercial)
+  // or mtsvc.fl.teams.microsoft.com (personal).
+  return extractTmpAuthResourceToken('api.spaces.skype.com', state)?.token
+    ?? (isPersonal ? extractTmpAuthResourceToken('mtsvc.fl.teams.microsoft.com', state)?.token : null)
+    ?? null;
 }
 
 /** Region configuration from Teams discovery. */
@@ -538,6 +551,8 @@ export function isTeamsAuthCookieDomain(domain: string | undefined): boolean {
     d.endsWith('.teams.cloud.microsoft') ||
     d === 'teams.microsoft.com' ||
     d.endsWith('.teams.microsoft.com') ||
+    d === TEAMS_PERSONAL_HOST ||
+    d.endsWith(`.${TEAMS_PERSONAL_HOST}`) ||
     d === 'teams.microsoft.us' ||
     d.endsWith('.teams.microsoft.us') ||
     d === 'skype.com' ||
@@ -582,6 +597,7 @@ export function extractMessageAuth(state?: SessionState): MessageAuthInfo | null
   const rawAuthToken =
     teamsCookies.find(c => c.name === 'authtoken' && c.domain?.includes('teams.cloud.microsoft'))?.value
     ?? teamsCookies.find(c => c.name === 'authtoken' && c.domain?.includes('teams.microsoft.com'))?.value
+    ?? teamsCookies.find(c => c.name === 'authtoken' && c.domain?.includes(TEAMS_PERSONAL_HOST))?.value
     ?? teamsCookies.find(c => c.name === 'authtoken')?.value
     ?? null;
   

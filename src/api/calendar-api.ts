@@ -221,9 +221,12 @@ export async function getCalendarView(
     '$select': getSelectFields(),
   });
 
-  // Use the exact region-partition from session discovery
-  // Some tenants use partitioned URLs (/api/mt/part/amer-02), others don't (/api/mt/emea)
-  const calendarUrl = CALENDAR_API.calendarView(regionConfig.regionPartition, regionConfig.hasPartition, regionConfig.teamsBaseUrl);
+  // Prefer the full middleTier URL from session discovery. It already encodes
+  // the correct shape for commercial (/api/mt/part/... or /api/mt/...) and
+  // personal Teams (/api/mt). Fall back to constructing it for older sessions.
+  const calendarUrl = regionConfig.middleTierUrl
+    ? `${regionConfig.middleTierUrl.replace(/\/$/, '')}/v2.1/me/calendars/calendarView`
+    : CALENDAR_API.calendarView(regionConfig.regionPartition, regionConfig.hasPartition, regionConfig.teamsBaseUrl);
   const url = `${calendarUrl}?${params.toString()}`;
 
   const response = await httpRequest<Record<string, unknown>>(

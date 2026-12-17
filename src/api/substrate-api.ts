@@ -5,16 +5,20 @@
  */
 
 import { httpRequest } from '../utils/http.js';
-import { SUBSTRATE_API, getBearerHeaders } from '../utils/api-config.js';
-import { type Result, ok } from '../types/result.js';
+import { SUBSTRATE_API, getBearerHeaders, getTeamsHeaders } from '../utils/api-config.js';
+import { type Result, ok, err } from '../types/result.js';
+import { ErrorCode, createError } from '../types/errors.js';
 import { requireSubstrateTokenAsync, getTenantId, getTeamsBaseUrl, handleSubstrateError } from '../utils/auth-guards.js';
-import { getValidSubstrateToken } from '../auth/token-extractor.js';
+import { getValidSubstrateToken, extractMessageAuth, extractSkypeSpacesToken } from '../auth/token-extractor.js';
 import {
   parseSearchResults,
   parseEmailSearchResults,
   parsePeopleResults,
   parseChannelResults,
   filterChannelsByName,
+  stripHtml,
+  extractLinks,
+  buildMessageLink,
   type PersonSearchResult,
   type ChannelSearchResult,
   type LinkContext,
@@ -23,6 +27,7 @@ import { getMyTeamsAndChannels } from './csa-api.js';
 import { getConversations } from './chatsvc-conversations.js';
 import { getConversationProperties } from './chatsvc-messaging.js';
 import type { TeamsSearchResult, SearchPaginationResult, EmailSearchResult } from '../types/teams.js';
+import { TEAMS_PERSONAL_BASE_URL, TEAMS_PERSONAL_HOST } from '../constants.js';
 
 /** Search result with pagination. */
 export interface SearchResult {
@@ -59,12 +64,111 @@ export function computeSearchHasMore(
 }
 
 /**
+ * Searches personal Teams messages through the consumer msgsearch endpoint.
+ * Personal Teams does not issue SubstrateSearch tokens, so the commercial
+ * Substrate query path cannot be used.
+ */
+async function searchPersonalMessages(
+  query: string,
+  options: { from?: number; size?: number; maxResults?: number } = {}
+): Promise<Result<SearchResult>> {
+  const auth = extractMessageAuth();
+  if (!auth) {
+    return err(createError(
+      ErrorCode.AUTH_REQUIRED,
+      'ACTION REQUIRED: No valid personal Teams session. Call teams_login to authenticate.',
+      { suggestions: ['Call teams_login to authenticate'] }
+    ));
+  }
+
+  const from = options.from ?? 0;
+  const size = options.size ?? 25;
+  const baseUrl = TEAMS_PERSONAL_BASE_URL;
+  const body = {
+    OPTION: {
+      RESULTBASE: from,
+      RESULTCOUNT: size,
+      ANCHORDATETIME: new Date().toISOString(),
+    },
+    QUERYSTRING: {
+      and: [
+        { All: query },
+        { not: { Annotation: { TYPE: 'deleted' } } },
+      ],
+    },
+  };
+
+  const response = await httpRequest<unknown[]>('https://msgsearch.skype.com/v3/query', {
+    method: 'POST',
+    headers: {
+      ...getTeamsHeaders(baseUrl),
+      'x-skypetoken': auth.skypeToken,
+      'clientrequestid': crypto.randomUUID(),
+      'x-client-localtime': new Date().toISOString(),
+    },
+    body: JSON.stringify(body),
+  });
+
+  if (!response.ok) {
+    return response;
+  }
+
+  const rawResults = Array.isArray(response.value.data) ? response.value.data : [];
+  const results: TeamsSearchResult[] = [];
+  const tenantId = getTenantId() ?? undefined;
+
+  for (const raw of rawResults) {
+    if (!raw || typeof raw !== 'object') continue;
+    const item = raw as Record<string, unknown>;
+    const rawContent = typeof item.Content === 'string' ? item.Content : '';
+    const content = stripHtml(rawContent);
+    if (!content) continue;
+
+    const conversationId = typeof item.ConversationId === 'string' ? item.ConversationId : undefined;
+    const messageId = typeof item.ServerMessageId === 'string' ? item.ServerMessageId : undefined;
+    const timestamp = typeof item.CreationDate === 'string' ? item.CreationDate : undefined;
+    const links = extractLinks(rawContent);
+
+    results.push({
+      id: String(item.MessageId ?? messageId ?? crypto.randomUUID()),
+      type: 'message',
+      content,
+      sender: typeof item.SenderDisplayName === 'string'
+        ? item.SenderDisplayName
+        : typeof item.From === 'string' ? item.From : undefined,
+      timestamp,
+      conversationId,
+      messageId,
+      messageLink: conversationId && messageId
+        ? buildMessageLink({ conversationId, messageId, tenantId, teamsBaseUrl: baseUrl })
+        : undefined,
+      links: links.length > 0 ? links : undefined,
+    });
+  }
+
+  const limitedResults = results.slice(0, options.maxResults ?? size);
+  return ok({
+    results: limitedResults,
+    pagination: {
+      returned: limitedResults.length,
+      from,
+      size,
+      hasMore: rawResults.length >= size,
+    },
+  });
+}
+
+/**
  * Searches Teams messages using the Substrate v2 query API.
  */
 export async function searchMessages(
   query: string,
   options: { from?: number; size?: number; maxResults?: number } = {}
 ): Promise<Result<SearchResult>> {
+  if (getTeamsBaseUrl().includes(TEAMS_PERSONAL_HOST)) {
+    return searchPersonalMessages(query, options);
+  }
+
   const tokenResult = await requireSubstrateTokenAsync();
   if (!tokenResult.ok) {
     return tokenResult;
@@ -256,12 +360,83 @@ export async function searchEmails(
 }
 
 /**
+ * Searches people in personal Teams through the consumer middle-tier API.
+ */
+async function searchPersonalPeople(
+  query: string,
+  limit: number
+): Promise<Result<PeopleSearchResult>> {
+  const auth = extractMessageAuth();
+  const spacesToken = extractSkypeSpacesToken();
+  if (!auth || !spacesToken) {
+    return err(createError(
+      ErrorCode.AUTH_REQUIRED,
+      'ACTION REQUIRED: No valid personal Teams session. Call teams_login to authenticate.',
+      { suggestions: ['Call teams_login to authenticate'] }
+    ));
+  }
+
+  const baseUrl = TEAMS_PERSONAL_BASE_URL;
+  const response = await httpRequest<Record<string, unknown>>(
+    `${baseUrl}/api/mt/beta/users/searchUsers?ggEnabled=true&resultCount=${limit}`,
+    {
+      method: 'POST',
+      headers: {
+        ...getTeamsHeaders(baseUrl),
+        'Content-Type': 'application/json;charset=UTF-8',
+        'x-skypetoken': auth.skypeToken,
+        'Authorization': `Bearer ${spacesToken}`,
+        'x-ms-client-type': 'web',
+        'x-ms-client-version': '1415/26110101446',
+      },
+      body: JSON.stringify({ emails: [], phones: [], searchKeyWord: query }),
+    }
+  );
+
+  if (!response.ok) {
+    return response;
+  }
+
+  const data = response.value.data;
+  let profiles: unknown[] = [];
+  for (const value of Object.values(data)) {
+    if (value && typeof value === 'object' && Array.isArray((value as Record<string, unknown>).userProfiles)) {
+      profiles = (value as Record<string, unknown>).userProfiles as unknown[];
+      break;
+    }
+  }
+
+  const results: PersonSearchResult[] = [];
+  for (const raw of profiles) {
+    if (!raw || typeof raw !== 'object') continue;
+    const profile = raw as Record<string, unknown>;
+    const mri = typeof profile.mri === 'string' ? profile.mri : '';
+    const displayName = typeof profile.displayName === 'string' ? profile.displayName : '';
+    if (!mri || !displayName) continue;
+    results.push({
+      id: String(profile.objectId ?? profile.cid ?? mri),
+      mri,
+      displayName,
+      email: typeof profile.userPrincipalName === 'string' ? profile.userPrincipalName : undefined,
+      givenName: typeof profile.givenName === 'string' ? profile.givenName : undefined,
+      surname: typeof profile.surname === 'string' ? profile.surname : undefined,
+    });
+  }
+
+  return ok({ results, returned: results.length });
+}
+
+/**
  * Searches for people by name or email.
  */
 export async function searchPeople(
   query: string,
   limit: number = 10
 ): Promise<Result<PeopleSearchResult>> {
+  if (getTeamsBaseUrl().includes(TEAMS_PERSONAL_HOST)) {
+    return searchPersonalPeople(query, limit);
+  }
+
   const tokenResult = await requireSubstrateTokenAsync();
   if (!tokenResult.ok) {
     return tokenResult;

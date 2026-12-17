@@ -15,7 +15,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
 import { encrypt, decrypt, isEncrypted } from './crypto.js';
-import { SESSION_EXPIRY_HOURS } from '../constants.js';
+import { SESSION_EXPIRY_HOURS, TEAMS_PERSONAL_BASE_URL } from '../constants.js';
 import * as log from '../utils/logger.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -260,6 +260,7 @@ export function clearTokenCache(): void {
 const TEAMS_ORIGINS = [
   'https://teams.cloud.microsoft', // New Teams URL (often holds SubstrateSearch tokens)
   'https://teams.microsoft.com',   // Commercial legacy
+  TEAMS_PERSONAL_BASE_URL,         // Personal Teams (consumer accounts)
   'https://teams.microsoft.us',    // GCC-High
   'https://dod.teams.microsoft.us', // DoD
 ];
@@ -288,19 +289,36 @@ function hasSubstrateSearchToken(
 }
 
 /**
+ * Returns true if localStorage holds New Teams auth-service material.
+ * Personal Teams keeps its tokens on its own origin, while a stale
+ * teams.cloud.microsoft origin may only hold shell/telemetry keys.
+ */
+function hasAuthMaterial(
+  localStorage: SessionState['origins'][number]['localStorage'] | undefined
+): boolean {
+  return (localStorage ?? []).some(item =>
+    item.name.includes('.Token.') || item.name.includes('UserAuthState')
+  );
+}
+
+/**
  * Gets the Teams origin from session state.
- * Checks multiple known Teams domains to support government clouds.
+ * Checks multiple known Teams domains to support government and personal clouds.
  *
  * Prefers an origin that has a SubstrateSearch token so Outlook/email and
  * Substrate search keep working when both teams.cloud.microsoft and
  * teams.microsoft.com are present in the saved session (common after the
- * New Teams host migration).
+ * New Teams host migration). Falls back to any origin with auth-service
+ * tokens before using the known-origin priority list.
  */
 export function getTeamsOrigin(state: SessionState): SessionState['origins'][number] | null {
   if (!state.origins) return null;
 
   const withSubstrate = state.origins.find(o => hasSubstrateSearchToken(o.localStorage));
   if (withSubstrate) return withSubstrate;
+
+  const withAuth = state.origins.find(o => hasAuthMaterial(o.localStorage));
+  if (withAuth) return withAuth;
 
   // Try known Teams origins in priority order
   for (const knownOrigin of TEAMS_ORIGINS) {
@@ -310,6 +328,8 @@ export function getTeamsOrigin(state: SessionState): SessionState['origins'][num
 
   // Fallback: find any origin containing 'teams.microsoft'
   return state.origins.find(o =>
-    o.origin.includes('teams.microsoft') || o.origin.includes('teams.cloud')
+    o.origin.includes('teams.microsoft') ||
+    o.origin.includes('teams.cloud') ||
+    o.origin.includes('teams.live')
   ) ?? null;
 }

@@ -6,6 +6,16 @@
  */
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Teams Endpoints
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Hostname for personal (consumer) Microsoft Teams. */
+export const TEAMS_PERSONAL_HOST = 'teams.live.com';
+
+/** Base URL for personal (consumer) Microsoft Teams. */
+export const TEAMS_PERSONAL_BASE_URL = `https://${TEAMS_PERSONAL_HOST}`;
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Content Thresholds
 // ─────────────────────────────────────────────────────────────────────────────
 

@@ -31,6 +31,7 @@ import { clearTokenCache, extractSkypeSpacesToken } from './token-extractor.js';
 import { ErrorCode, createError } from '../types/errors.js';
 import { type Result, ok, err } from '../types/result.js';
 import * as log from '../utils/logger.js';
+import { TEAMS_PERSONAL_HOST } from '../constants.js';
 
 // ============================================================================
 // Types
@@ -140,6 +141,29 @@ const REFRESH_SCOPES = [
   },
 ] as const;
 
+/**
+ * Consumer/personal Teams resources. These differ from the commercial
+ * chatsvcagg/api.spaces resources and are only requested for personal Teams.
+ */
+const PERSONAL_REFRESH_SCOPES = [
+  {
+    resource: 'substrate.office.com',
+    scopes: 'https://substrate.office.com/.default offline_access',
+  },
+  {
+    resource: 'groupssvc.fl.teams.microsoft.com',
+    scopes: 'https://groupssvc.fl.teams.microsoft.com/.default offline_access',
+  },
+  {
+    resource: 'mtsvc.fl.teams.microsoft.com',
+    scopes: 'https://mtsvc.fl.teams.microsoft.com/.default offline_access',
+  },
+  {
+    resource: 'auth.fl.teams.microsoft.com',
+    scopes: 'https://auth.fl.teams.microsoft.com/.default offline_access',
+  },
+] as const;
+
 /** HTTP request timeout for token refresh calls (ms). */
 const REFRESH_TIMEOUT_MS = 10000;
 
@@ -238,6 +262,7 @@ async function refreshAccessToken(
   clientId: string,
   refreshToken: string,
   scopes: string,
+  origin: string,
 ): Promise<Result<TokenResponse>> {
   const url = TOKEN_ENDPOINT.replace('{tenantId}', tenantId);
 
@@ -255,12 +280,13 @@ async function refreshAccessToken(
     // The Origin header is required because the Teams client ID is registered as
     // a Single-Page Application (SPA). Azure AD validates that refresh token grants
     // from SPA clients include a cross-origin Origin header matching a registered
-    // redirect URI. Without this, Azure AD returns AADSTS9002327.
+    // redirect URI. Without this, Azure AD returns AADSTS9002327. Personal Teams
+    // must use the personal Teams base URL here; the commercial hosts are rejected.
     const response = await fetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
-        'Origin': 'https://teams.microsoft.com',
+        'Origin': origin,
       },
       body: body.toString(),
       signal: controller.signal,
@@ -554,8 +580,9 @@ function updateAuthTokenCookie(
   const expiryTimestamp = Date.now() / 1000 + expiresIn;
   const value = `Bearer%3D${encodeURIComponent(skypeSpacesToken)}`;
 
-  // New Teams hosts authtoken on teams.cloud.microsoft; keep legacy domain updated too.
-  for (const domain of ['teams.cloud.microsoft', 'teams.microsoft.com']) {
+  // New Teams hosts authtoken on teams.cloud.microsoft; personal Teams uses
+  // its own host. Keep the legacy commercial domain updated as well.
+  for (const domain of ['teams.cloud.microsoft', 'teams.microsoft.com', TEAMS_PERSONAL_HOST]) {
     const existingIdx = state.cookies.findIndex(
       c => c.name === 'authtoken' && c.domain === domain
     );
@@ -723,25 +750,27 @@ export async function refreshTokensViaHttp(): Promise<Result<HttpRefreshResult>>
   // Use the current refresh token; it may be rotated by Azure AD
   let currentRefreshToken = cacheInfo.refreshToken;
 
+  // Personal Teams uses a different resource set and rejects the commercial
+  // chatsvcagg/api.spaces scopes. Select the matching scope family and keep
+  // going when one resource is unavailable so the remaining tokens refresh.
+  const isPersonal = teamsOrigin.origin.includes(TEAMS_PERSONAL_HOST);
+  const scopes = isPersonal ? PERSONAL_REFRESH_SCOPES : REFRESH_SCOPES;
+  let sawAuthError = false;
+
   // Refresh each scope
-  for (const scope of REFRESH_SCOPES) {
+  for (const scope of scopes) {
     const result = await refreshAccessToken(
       cacheInfo.tenantId,
       cacheInfo.clientId,
       currentRefreshToken,
       scope.scopes,
+      teamsOrigin.origin,
     );
 
     if (!result.ok) {
-      // If any refresh fails with auth error, the refresh token is likely expired
       if (result.error.code === ErrorCode.AUTH_EXPIRED) {
-        return err(createError(
-          ErrorCode.AUTH_EXPIRED,
-          `HTTP token refresh failed for ${scope.resource}: ${result.error.message}. Browser login required.`,
-          { suggestions: ['Call teams_login to re-authenticate via browser'] }
-        ));
+        sawAuthError = true;
       }
-      // For other errors (network, timeout), log and continue with remaining scopes
       log.warn('token-refresh-http', `Failed to refresh ${scope.resource}: ${result.error.message}`);
       scopeErrors.push(`${scope.resource}: ${result.error.message}`);
       continue;
@@ -773,9 +802,12 @@ export async function refreshTokensViaHttp(): Promise<Result<HttpRefreshResult>>
 
   if (tokensRefreshed === 0) {
     return err(createError(
-      ErrorCode.UNKNOWN,
-      `HTTP token refresh failed: ${scopeErrors.length} of ${REFRESH_SCOPES.length} scopes failed. ${scopeErrors.join('; ')}`,
-      { retryable: true }
+      sawAuthError ? ErrorCode.AUTH_EXPIRED : ErrorCode.UNKNOWN,
+      `HTTP token refresh failed: ${scopeErrors.length} of ${scopes.length} scopes failed. ${scopeErrors.join('; ')}`,
+      {
+        retryable: !sawAuthError,
+        suggestions: sawAuthError ? ['Call teams_login to re-authenticate via browser'] : undefined,
+      }
     ));
   }
 

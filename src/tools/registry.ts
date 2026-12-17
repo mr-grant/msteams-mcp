@@ -9,11 +9,18 @@ import type { z } from 'zod';
 import type { ToolContext, ToolResult } from './index.js';
 import { ErrorCode, createError } from '../types/errors.js';
 
-/** Type-erased tool entry for the registry — avoids generic variance issues. */
+/**
+ * Type-erased tool entry for the registry — avoids generic variance issues.
+ *
+ * Each tool handler accepts the output type of its own schema, so a common
+ * registry cannot describe that parameter more precisely than `any`. Input is
+ * validated against `schema` in `invokeTool` before the handler is called.
+ */
 interface RegistryEntry {
   definition: Tool;
   schema: z.ZodTypeAny;
-  handler: (input: z.output<z.ZodTypeAny>, ctx: ToolContext) => Promise<ToolResult>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  handler: (input: any, ctx: ToolContext) => Promise<ToolResult>;
 }
 
 import { searchTools } from './search-tools.js';

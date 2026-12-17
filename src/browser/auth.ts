@@ -8,6 +8,8 @@ import { saveSessionState } from './context.js';
 import {
   OVERLAY_STEP_PAUSE_MS,
   OVERLAY_COMPLETE_PAUSE_MS,
+  TEAMS_PERSONAL_BASE_URL,
+  TEAMS_PERSONAL_HOST,
 } from '../constants.js';
 import { extractSubstrateToken, extractMessageAuth } from '../auth/token-extractor.js';
 import { INTERACTION_REQUIRED } from '../auth/tmp-auth-tokens.js';
@@ -21,7 +23,10 @@ import * as logger from '../utils/logger.js';
  * redirected by Microsoft's login flow to the appropriate host
  * (teams.microsoft.us, etc.). API base URLs still come from DISCOVER-REGION-GTM.
  */
-const TEAMS_URL = 'https://teams.cloud.microsoft';
+const DEFAULT_TEAMS_URL = 'https://teams.cloud.microsoft';
+
+/** Login entry point. Override with TEAMS_MCP_LOGIN_URL when needed. */
+const TEAMS_URL = process.env.TEAMS_MCP_LOGIN_URL?.trim() || DEFAULT_TEAMS_URL;
 
 /** Legacy commercial host — kept as a secondary clear/fallback target. */
 const TEAMS_LEGACY_URL = 'https://teams.microsoft.com';
@@ -231,6 +236,7 @@ const INTERACTION_REQUIRED_DWELL_MS = 9000;
 const TEAMS_URL_PATTERNS = [
   'teams.cloud.microsoft',   // New Teams (default)
   'teams.microsoft.com',     // Legacy commercial
+  TEAMS_PERSONAL_HOST,       // Personal Teams (consumer accounts)
   'teams.microsoft.us',      // GCC-High
   'dod.teams.microsoft.us',  // DoD
   'gov.teams.microsoft.us',  // GCC
@@ -654,16 +660,13 @@ export async function clearAuthStateForFreshLogin(
 
   await context.clearCookies();
 
-  for (const url of [TEAMS_URL, TEAMS_LEGACY_URL]) {
+  const clearTargets = [...new Set([TEAMS_URL, TEAMS_LEGACY_URL, TEAMS_PERSONAL_BASE_URL])];
+  for (const url of clearTargets) {
     try {
       await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 12000 });
       const removed = await clearAuthLocalStorage(page);
       if (removed > 0) {
         log(`Cleared ${removed} cached auth entries on ${url}`);
-      }
-      // Cleared on primary host — skip the second visit to start login faster
-      if (url === TEAMS_URL) {
-        break;
       }
     } catch (error) {
       log(`Could not clear cached auth on ${url}: ${error instanceof Error ? error.message : String(error)}`);

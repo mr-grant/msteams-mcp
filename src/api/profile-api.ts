@@ -63,7 +63,11 @@ export async function resolveProfiles(
   const { skypeToken, spacesToken, regionConfig } = authResult.value;
 
   const { teamsBaseUrl: baseUrl } = regionConfig;
-  const url = MT_API.fetchShortProfile(regionConfig.regionPartition, regionConfig.hasPartition, baseUrl);
+  // Prefer the full middleTier URL from discovery. Personal Teams exposes it
+  // as /api/mt, while commercial tenants use /api/mt/... or /api/mt/part/....
+  const url = regionConfig.middleTierUrl
+    ? `${regionConfig.middleTierUrl.replace(/\/$/, '')}/beta/users/fetchShortProfile?isMailAddress=false&enableGuest=true&skypeTeamsInfo=true`
+    : MT_API.fetchShortProfile(regionConfig.regionPartition, regionConfig.hasPartition, baseUrl);
 
   const response = await httpRequest<{ value?: unknown[] }>(
     url,

@@ -20,6 +20,8 @@ import {
   getMessageAuthStatus,
   extractMessageAuth,
   extractCsaToken,
+  extractSkypeSpacesToken,
+  extractRegionConfig,
   clearTokenCache,
   hasValidSubstrateToken,
 } from '../auth/token-extractor.js';
@@ -28,6 +30,7 @@ import { createBrowserContext, closeBrowser, ensureBrowserProfileUnlocked, hasBr
 import * as log from '../utils/logger.js';
 import { ensureAuthenticated, forceNewLogin, getAuthStatus } from '../browser/auth.js';
 import { ErrorCode, createError } from '../types/errors.js';
+import { TEAMS_PERSONAL_HOST } from '../constants.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Schemas
@@ -149,14 +152,24 @@ function requireMessagingAfterLogin(): ToolResult | null {
 function loginSuccessData(message: string): Record<string, unknown> {
   const messaging = extractMessageAuth() !== null;
   const substrate = hasValidSubstrateToken();
-  return {
-    message: substrate
+  const isPersonal = extractRegionConfig()?.teamsBaseUrl.includes(TEAMS_PERSONAL_HOST) ?? false;
+  const favorites = messaging && (isPersonal || extractCsaToken() !== null);
+  const personalSearch = isPersonal && messaging;
+  const calendar = isPersonal ? extractSkypeSpacesToken() !== null : undefined;
+
+  const messageText = isPersonal
+    ? `${message} Personal Teams messaging, search, favourites, and calendar are ready.`
+    : substrate
       ? message
-      : `${message} Messaging APIs are ready; Substrate search is unavailable (channel find uses membership list).`,
+      : `${message} Messaging APIs are ready; Substrate search is unavailable (channel find uses membership list).`;
+
+  return {
+    message: messageText,
     capabilities: {
       messaging,
       substrateSearch: substrate,
-      favorites: messaging && extractCsaToken() !== null,
+      favorites,
+      ...(isPersonal ? { personalSearch, calendar } : {}),
     },
   };
 }
@@ -332,6 +345,7 @@ async function handleStatus(
   }
 
   const tmpAuth = readTmpAuthState();
+  const isPersonal = extractRegionConfig()?.teamsBaseUrl.includes(TEAMS_PERSONAL_HOST) ?? false;
 
   return {
     success: true,
@@ -369,7 +383,7 @@ async function handleStatus(
           : {}),
       },
       favorites: {
-        available: messageAuth !== null && csaToken !== null,
+        available: messageAuth !== null && (isPersonal || csaToken !== null),
       },
       session: {
         exists: sessionExists,

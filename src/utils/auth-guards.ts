@@ -19,7 +19,7 @@ import {
   type MessageAuthInfo,
   type RegionConfig,
 } from '../auth/token-extractor.js';
-import { TOKEN_REFRESH_THRESHOLD_MS } from '../constants.js';
+import { TOKEN_REFRESH_THRESHOLD_MS, TEAMS_PERSONAL_HOST } from '../constants.js';
 import { refreshTokensViaBrowser } from '../auth/token-refresh.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -110,8 +110,17 @@ export function requireMessageAuth(): Result<MessageAuthInfo, McpError> {
  */
 export function requireCsaAuth(): Result<CsaAuthInfo, McpError> {
   const auth = extractMessageAuth();
-  const csaToken = extractCsaToken();
 
+  // Personal Teams authenticates CSA with the x-skypetoken header and does not
+  // issue the commercial chatsvcagg CSA bearer token.
+  if (getTeamsBaseUrl().includes(TEAMS_PERSONAL_HOST)) {
+    if (!auth?.skypeToken) {
+      return err(createError(ErrorCode.AUTH_REQUIRED, AUTH_ERROR_MESSAGES.csaToken));
+    }
+    return ok({ auth, csaToken: auth.authToken });
+  }
+
+  const csaToken = extractCsaToken();
   if (!auth?.skypeToken || !csaToken) {
     return err(createError(ErrorCode.AUTH_REQUIRED, AUTH_ERROR_MESSAGES.csaToken));
   }

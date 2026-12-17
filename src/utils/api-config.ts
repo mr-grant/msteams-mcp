@@ -7,7 +7,7 @@
  * supporting different Teams environments (commercial, GCC, GCC-High, etc.).
  */
 
-import { NOTIFICATIONS_ID } from '../constants.js';
+import { NOTIFICATIONS_ID, TEAMS_PERSONAL_HOST } from '../constants.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Default URLs (fallbacks when session config unavailable)
@@ -189,9 +189,13 @@ export const TAGS_API = {
 
 /** CSA (Chat Service Aggregator) API endpoints. */
 export const CSA_API = {
-  /** Conversation folders (favourites) URL. */
-  conversationFolders: (region: string, baseUrl = DEFAULT_TEAMS_BASE_URL) =>
-    `${baseUrl}/api/csa/${region}/api/v1/teams/users/me/conversationFolders?supportsAdditionalSystemGeneratedFolders=true&supportsSliceItems=true`,
+  /** Conversation folders (favourites) URL. Personal Teams omits the region segment. */
+  conversationFolders: (region: string, baseUrl = DEFAULT_TEAMS_BASE_URL) => {
+    const path = baseUrl.includes(TEAMS_PERSONAL_HOST)
+      ? '/api/csa/api/v1/teams/users/me/conversationFolders'
+      : `/api/csa/${region}/api/v1/teams/users/me/conversationFolders`;
+    return `${baseUrl}${path}?supportsAdditionalSystemGeneratedFolders=true&supportsSliceItems=true`;
+  },
   
   /** Teams list (all teams/channels user is a member of). */
   teamsList: (region: string, baseUrl = DEFAULT_TEAMS_BASE_URL) =>
@@ -226,15 +230,33 @@ export function getBearerHeaders(token: string, baseUrl = DEFAULT_TEAMS_BASE_URL
 
 /** Headers for Skype token + Bearer authentication. */
 export function getSkypeAuthHeaders(skypeToken: string, authToken: string, baseUrl = DEFAULT_TEAMS_BASE_URL): Record<string, string> {
+  // Personal Teams (Teams for Life) routes migrated Skype threads
+  // (`@thread.skype`) only when these product headers are present. Without
+  // them chatsvc returns 404 "Invalid ThreadId" even though the conversation
+  // metadata endpoint still resolves the thread.
+  const consumerHeaders: Record<string, string> = baseUrl.includes(TEAMS_PERSONAL_HOST)
+    ? {
+        'ms-ic3-product': 'tfl',
+        'ms-ic3-additional-product': 'Sfl',
+      }
+    : {};
+
   return {
     ...getTeamsHeaders(baseUrl),
+    ...consumerHeaders,
     'Authentication': `skypetoken=${skypeToken}`,
     'Authorization': `Bearer ${authToken}`,
   };
 }
 
-/** Headers for CSA API (Skype token + CSA Bearer). */
+/** Headers for CSA API (Skype token + CSA Bearer). Personal Teams uses x-skypetoken. */
 export function getCsaHeaders(skypeToken: string, csaToken: string, baseUrl = DEFAULT_TEAMS_BASE_URL): Record<string, string> {
+  if (baseUrl.includes(TEAMS_PERSONAL_HOST)) {
+    return {
+      ...getTeamsHeaders(baseUrl),
+      'x-skypetoken': skypeToken,
+    };
+  }
   return {
     ...getTeamsHeaders(baseUrl),
     'Authentication': `skypetoken=${skypeToken}`,

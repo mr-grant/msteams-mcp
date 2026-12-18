@@ -545,18 +545,12 @@ function extractUserMriFromSubstrate(state?: SessionState): string | null {
  */
 export function isTeamsAuthCookieDomain(domain: string | undefined): boolean {
   if (!domain) return false;
-  const d = domain.startsWith('.') ? domain.slice(1) : domain;
   return (
-    d === 'teams.cloud.microsoft' ||
-    d.endsWith('.teams.cloud.microsoft') ||
-    d === 'teams.microsoft.com' ||
-    d.endsWith('.teams.microsoft.com') ||
-    d === TEAMS_PERSONAL_HOST ||
-    d.endsWith(`.${TEAMS_PERSONAL_HOST}`) ||
-    d === 'teams.microsoft.us' ||
-    d.endsWith('.teams.microsoft.us') ||
-    d === 'skype.com' ||
-    d.endsWith('.skype.com')
+    isCookieDomainHost(domain, 'teams.cloud.microsoft') ||
+    isCookieDomainHost(domain, 'teams.microsoft.com') ||
+    isCookieDomainHost(domain, TEAMS_PERSONAL_HOST) ||
+    isCookieDomainHost(domain, 'teams.microsoft.us') ||
+    isCookieDomainHost(domain, 'skype.com')
   );
 }
 
@@ -568,6 +562,13 @@ function isHostOrSubdomain(hostname: string, host: string): boolean {
     normalizedHostname === normalizedHost ||
     normalizedHostname.endsWith(`.${normalizedHost}`)
   );
+}
+
+/** Returns true when a cookie domain belongs to `host` or one of its subdomains. */
+function isCookieDomainHost(domain: string | undefined, host: string): boolean {
+  if (!domain) return false;
+  const normalized = domain.startsWith('.') ? domain.slice(1) : domain;
+  return isHostOrSubdomain(normalized, host);
 }
 
 /**
@@ -625,7 +626,7 @@ export function extractMessageAuth(state?: SessionState): MessageAuthInfo | null
   // Prefer the asyncgw skypetoken (primary chatsvc cookie); fall back to any Teams-related host.
   const skypeTokenCookies = teamsCookies
     .filter(c => c.name === 'skypetoken_asm' && c.value)
-    .sort((a, b) => Number(b.domain?.includes('asyncgw.teams.microsoft.com')) - Number(a.domain?.includes('asyncgw.teams.microsoft.com')));
+    .sort((a, b) => Number(isCookieDomainHost(b.domain, 'asyncgw.teams.microsoft.com')) - Number(a.domain?.includes('asyncgw.teams.microsoft.com')));
 
   const skypeToken = skypeTokenCookies.find(c => !isJwtExpired(c.value))?.value ?? null;
 

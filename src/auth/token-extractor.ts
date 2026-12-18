@@ -626,7 +626,10 @@ export function extractMessageAuth(state?: SessionState): MessageAuthInfo | null
   // Prefer the asyncgw skypetoken (primary chatsvc cookie); fall back to any Teams-related host.
   const skypeTokenCookies = teamsCookies
     .filter(c => c.name === 'skypetoken_asm' && c.value)
-    .sort((a, b) => Number(isCookieDomainHost(b.domain, 'asyncgw.teams.microsoft.com')) - Number(a.domain?.includes('asyncgw.teams.microsoft.com')));
+    .sort((a, b) =>
+      Number(isCookieDomainHost(b.domain, 'asyncgw.teams.microsoft.com')) -
+      Number(isCookieDomainHost(a.domain, 'asyncgw.teams.microsoft.com'))
+    );
 
   const skypeToken = skypeTokenCookies.find(c => !isJwtExpired(c.value))?.value ?? null;
 

@@ -735,11 +735,12 @@ export function extractCsaToken(state?: SessionState): string | null {
     for (const item of origin.localStorage ?? []) {
       // Classic MSAL: non-tmp chatsvcagg AccessToken entries
       if (item.name.startsWith('tmp.')) continue;
-      if (!item.name.toLowerCase().includes('chatsvcagg.teams.microsoft.com')) continue;
 
       try {
-        const entry = JSON.parse(item.value) as { secret?: string };
-        if (entry.secret?.startsWith('ey')) return entry.secret;
+        const entry = JSON.parse(item.value) as { secret?: string; target?: string };
+        if (!entry.secret?.startsWith('ey')) continue;
+        if (!entry.target || !targetHasHost(entry.target, 'chatsvcagg.teams.microsoft.com')) continue;
+        return entry.secret;
       } catch {
         // Ignore parse errors
       }

@@ -282,8 +282,11 @@ async function refreshAccessToken(
     // from SPA clients include a cross-origin Origin header matching a registered
     // redirect URI. Without this, Azure AD returns AADSTS9002327. Personal Teams
     // must use the personal Teams base URL here; the commercial hosts are rejected.
+    // The refresh token comes from the user's encrypted session store and is
+    // intentionally sent to the Microsoft identity endpoint.
     const response = await fetch(url, {
       method: 'POST',
+      // The request headers carry the same Microsoft-issued token material.
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
         'Origin': origin,
@@ -359,6 +362,7 @@ async function exchangeSkypeToken(
   try {
     const response = await fetch(AUTHSVC_ENDPOINT, {
       method: 'POST',
+      // The Skype Spaces token is exchanged only with Microsoft's auth service.
       headers: {
         'Authorization': `Bearer ${skypeSpacesToken}`,
         'Content-Type': 'application/json',

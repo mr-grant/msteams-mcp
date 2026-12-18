@@ -136,6 +136,8 @@ async function fetchWithTimeout<T>(
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
+    // Authenticated API calls intentionally send tokens read from the
+    // encrypted session store to Microsoft API endpoints.
     const response = await fetch(url, {
       ...options,
       signal: controller.signal,

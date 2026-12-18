@@ -134,7 +134,7 @@ export function stripHtml(html: string): string {
   text = text.replace(/ \| (?=\n|$)/g, '');
 
   // Remaining tags are inline (b, i, a, code, span, …) and carry no structure.
-  text = text.replace(/<[^>]*>/g, '');
+  text = stripHtmlTags(text);
 
   for (const [pattern, replacement] of ENTITIES) {
     text = text.replace(pattern, replacement);
@@ -150,6 +150,25 @@ export function stripHtml(html: string): string {
   });
 
   return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/**
+ * Removes HTML tags, repeating until the output is stable.
+ *
+ * A single pass can leave a tag behind when malformed/nested input re-forms a
+ * `<...>` sequence after the first replacement (CodeQL
+ * `js/incomplete-multi-character-sanitization`).
+ */
+function stripHtmlTags(input: string): string {
+  let previous: string;
+  let text = input;
+
+  do {
+    previous = text;
+    text = text.replace(/<[^>]*>/g, '');
+  } while (text !== previous);
+
+  return text;
 }
 
 /**

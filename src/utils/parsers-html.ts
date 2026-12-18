@@ -8,6 +8,21 @@ import { decodeSwiftAdaptiveCard, isUnsupportedCardPlaceholderUrl } from './pars
 // Re-export ExtractedLink so existing imports from parsers.ts continue to work
 export type { ExtractedLink };
 
+/** Schemes that are safe to keep in links extracted from message HTML. */
+const SAFE_EXTRACTED_LINK_SCHEMES = new Set([
+  'http',
+  'https',
+  'mailto',
+  'tel',
+  'sip',
+  'callto',
+  'msteams',
+  'im',
+]);
+
+/** Schemes allowed in links rendered into outgoing Teams messages. */
+const SAFE_LINK_SCHEMES = new Set(['http', 'https', 'mailto']);
+
 /**
  * Extracts links from HTML content before stripping.
  * Returns an array of { url, text, contentType? } objects.
@@ -28,7 +43,7 @@ export function extractLinks(html: string): ExtractedLink[] {
   // <a href="...">text</a> - standard HTML links
   for (const m of html.matchAll(/<a\s+[^>]*href=["'](?<url>[^"']+)["'][^>]*>(?<text>[\s\S]*?)<\/a>/gi)) {
     const { url, text } = m.groups!;
-    if (url && !url.startsWith('javascript:') && !isUnsupportedCardPlaceholderUrl(url)) {
+    if (url && hasAllowedScheme(url, SAFE_EXTRACTED_LINK_SCHEMES) && !isUnsupportedCardPlaceholderUrl(url)) {
       links.push({ url, text: stripHtmlInline(text) || url });
     }
   }
@@ -177,6 +192,12 @@ function urlScheme(url: string): string | undefined {
   return scheme.toLowerCase();
 }
 
+/** Returns true when a URL has no scheme or uses one from the allowlist. */
+function hasAllowedScheme(url: string, allowedSchemes: Set<string>): boolean {
+  const scheme = urlScheme(url);
+  return scheme === undefined || allowedSchemes.has(scheme);
+}
+
 /**
  * Neutralises a link destination whose URL scheme is not on the allowlist.
  *
@@ -187,8 +208,7 @@ function urlScheme(url: string): string | undefined {
  * executable scheme and pass through unchanged.
  */
 export function sanitizeLinkUrl(url: string): string {
-  const scheme = urlScheme(url);
-  if (scheme !== undefined && !['http', 'https', 'mailto'].includes(scheme)) {
+  if (!hasAllowedScheme(url, SAFE_LINK_SCHEMES)) {
     return '#';
   }
   return url;

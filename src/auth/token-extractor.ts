@@ -309,7 +309,7 @@ export function extractSkypeSpacesToken(state?: SessionState): string | null {
         // Commercial Teams uses api.spaces.skype.com; personal Teams exposes the
         // equivalent middle-tier token for mtsvc.fl.teams.microsoft.com.
         const isSpaces = targetHasHost(entry.target, 'api.spaces.skype.com');
-        const isPersonalMt = isPersonal && entry.target.includes('mtsvc.fl.teams.microsoft.com');
+        const isPersonalMt = isPersonal && targetHasHost(entry.target, 'mtsvc.fl.teams.microsoft.com');
         if (!isSpaces && !isPersonalMt) continue;
 
         const payload = decodeJwtPayload(entry.secret);

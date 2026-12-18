@@ -265,7 +265,7 @@ export function extractTeamsToken(state?: SessionState): TeamsTokenInfo | null {
           if (!chatsvcCandidate || expiry > chatsvcCandidate.expiry) {
             chatsvcCandidate = { token: entry.secret, expiry };
           }
-        } else if (entry.target.includes('api.spaces.skype.com')) {
+        } else if (targetHasHost(entry.target, 'api.spaces.skype.com')) {
           if (!skypeCandidate || expiry > skypeCandidate.expiry) {
             skypeCandidate = { token: entry.secret, expiry };
           }

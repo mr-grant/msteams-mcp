@@ -634,10 +634,13 @@ export function extractMessageAuth(state?: SessionState): MessageAuthInfo | null
   const skypeToken = skypeTokenCookies.find(c => !isJwtExpired(c.value))?.value ?? null;
 
   // New Teams hosts authtoken on teams.cloud.microsoft; legacy used teams.microsoft.com.
+  const findAuthToken = (host: string) =>
+    teamsCookies.find(c => c.name === 'authtoken' && isCookieDomainHost(c.domain, host))?.value;
+
   const rawAuthToken =
-    teamsCookies.find(c => c.name === 'authtoken' && c.domain?.includes('teams.cloud.microsoft'))?.value
-    ?? teamsCookies.find(c => c.name === 'authtoken' && c.domain?.includes('teams.microsoft.com'))?.value
-    ?? teamsCookies.find(c => c.name === 'authtoken' && c.domain?.includes(TEAMS_PERSONAL_HOST))?.value
+    findAuthToken('teams.cloud.microsoft')
+    ?? findAuthToken('teams.microsoft.com')
+    ?? findAuthToken(TEAMS_PERSONAL_HOST)
     ?? teamsCookies.find(c => c.name === 'authtoken')?.value
     ?? null;
   

@@ -261,7 +261,7 @@ export function extractTeamsToken(state?: SessionState): TeamsTokenInfo | null {
         }
 
         // Track best candidate for each service
-        if (entry.target.includes('chatsvcagg.teams.microsoft.com')) {
+        if (targetHasHost(entry.target, 'chatsvcagg.teams.microsoft.com')) {
           if (!chatsvcCandidate || expiry > chatsvcCandidate.expiry) {
             chatsvcCandidate = { token: entry.secret, expiry };
           }
@@ -558,6 +558,42 @@ export function isTeamsAuthCookieDomain(domain: string | undefined): boolean {
     d === 'skype.com' ||
     d.endsWith('.skype.com')
   );
+}
+
+/** Returns true when `hostname` is `host` or one of its subdomains. */
+function isHostOrSubdomain(hostname: string, host: string): boolean {
+  const normalizedHostname = hostname.toLowerCase();
+  const normalizedHost = host.toLowerCase();
+  return (
+    normalizedHostname === normalizedHost ||
+    normalizedHostname.endsWith(`.${normalizedHost}`)
+  );
+}
+
+/**
+ * Returns true when an MSAL target/scope string targets `host`.
+ *
+ * Targets are URLs (sometimes written without a scheme, and sometimes as a
+ * space-delimited scope list), so parse each candidate instead of matching a
+ * substring of the raw string.
+ */
+function targetHasHost(target: string, host: string): boolean {
+  return target.split(/\s+/).some(part => {
+    if (!part) return false;
+
+    let hostname: string;
+    try {
+      hostname = new URL(part).hostname;
+    } catch {
+      try {
+        hostname = new URL(`https://${part}`).hostname;
+      } catch {
+        return false;
+      }
+    }
+
+    return isHostOrSubdomain(hostname, host);
+  });
 }
 
 /**

@@ -1,13 +1,25 @@
 # Microsoft Teams MCP Server
 
+[![Security](https://github.com/mr-grant/msteams-mcp/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/mr-grant/msteams-mcp/actions/workflows/security.yml)
+
 MCP server for Microsoft Teams — search, message, and manage chats with browser-session auth; no Teams app approval or Azure AD registration.
 
 Clone the repo, build it, point your AI tool at `dist/index.js`. Talks to the same Teams APIs the web app uses (Substrate, chatsvc, CSA). Auth is your normal Teams browser login; access matches what your account can already do.
 
+## Account support
+
+Both **work/school (Microsoft 365)** and **personal Microsoft accounts** are supported.
+
+- **Work/school accounts** use the commercial Teams endpoints and organisation features available to the signed-in user.
+- **Personal accounts** use Teams for Life (`teams.live.com`) with consumer authentication and API endpoints. Messaging, chat list, message/people search, favourites, and calendar are supported.
+- Organisation-only features such as tenant-wide channel/tag APIs and Substrate email search may be unavailable for personal accounts. Feature availability otherwise follows what the account can do in Teams.
+
+The server detects the account type from the saved Teams session; no separate build or configuration is required.
+
 ## Prerequisites
 
 - Node.js 18+
-- Microsoft account with Teams access
+- Personal Microsoft account or work/school account with Teams access
 - Chrome (macOS/Linux) or Edge (Windows)
 
 ## Setup
@@ -44,6 +56,44 @@ Where that config lives depends on the client (examples):
 Exact UI labels vary; look for “MCP servers”, “Model Context Protocol”, or “custom tools”, then add a **command + args** (stdio) entry like above. Use an absolute path.
 
 Restart or reload MCP/tools in that client after changing config or rebuilding.
+
+### DeepSeek Harness
+
+DeepSeek Harness (DSH) connects to local MCP servers through its `@deepseek-ai/dsh-mcp-client` plugin. Create a Cordis patch file, for example `msteams-mcp.cordis.yml`:
+
+```yaml
+- insert:
+    - id: msteams-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: msteams
+        transport: stdio
+        command: node
+        args:
+          - '/absolute/path/to/msteams-mcp/dist/index.js'
+        failOnStartupError: true
+```
+
+For a one-off run, pass the patch when starting DSH:
+
+```sh
+dsh web --patch /absolute/path/to/msteams-mcp.cordis.yml
+```
+
+For a persistent setup, merge the `insert` entry into the profile's `cordis.patch.yml` and restart DSH:
+
+- **Windows:** `%USERPROFILE%\.dsh\profiles\<profile>\cordis.patch.yml`
+- **macOS/Linux:** `~/.dsh/profiles/<profile>/cordis.patch.yml`
+
+The desktop profile is usually named `desktop`. To apply the server to every profile, use `$DSH_HOME/cordis.patch.yml` instead. Do not overwrite existing entries in the file.
+
+After startup the tools are available as `mcp__msteams__<tool>`. Ask the assistant to call `mcp__msteams__teams_login` for the first login.
+
+With **Computer Use** enabled, DSH can also operate the Teams sign-in window for you. For example, use this prompt:
+
+> Start Teams login and use Computer Use to continue through the sign-in screens, including clicking **Next / Далее**. If a password or MFA approval is required, stop and let me complete it.
+
+Do not put your password or MFA codes in the prompt; enter those yourself when the browser asks for them.
 
 ### First login
 

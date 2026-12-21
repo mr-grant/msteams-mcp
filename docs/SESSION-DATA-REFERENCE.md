@@ -124,7 +124,7 @@ Each MSAL token entry is JSON with this structure:
 ```json
 {
   "target": "https://substrate.office.com/SubstrateSearch-Internal.ReadWrite",
-  "secret": "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiIsIng1dCI6...",
+  "secret": "<example-jwt-token>",
   "cachedAt": "1738368236",
   "expiresOn": "1738372136",
   "extendedExpiresOn": "1738375736"

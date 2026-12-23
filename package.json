@@ -1,5 +1,5 @@
 {
-  "name": "msteams-mcp",
+  "name": "@mr-grant/msteams-mcp",
   "version": "1.4.0",
   "description": "MCP server for Microsoft Teams - search messages, send replies, manage favourites",
   "type": "module",
@@ -14,11 +14,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/hickeroar/msteams-mcp.git"
+    "url": "git+https://github.com/mr-grant/msteams-mcp.git"
   },
-  "homepage": "https://github.com/hickeroar/msteams-mcp",
+  "homepage": "https://github.com/mr-grant/msteams-mcp",
   "bugs": {
-    "url": "https://github.com/hickeroar/msteams-mcp/issues"
+    "url": "https://github.com/mr-grant/msteams-mcp/issues"
   },
   "engines": {
     "node": ">=18"
@@ -36,7 +36,7 @@
     "playwright",
     "browser-automation"
   ],
-  "author": "hickeroar",
+  "author": "mr-grant",
   "license": "MIT",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",

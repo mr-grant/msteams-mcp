@@ -63,8 +63,8 @@ DeepSeek Harness (DSH) connects to local MCP servers through its `@deepseek-ai/d
 
 ```yaml
 - insert:
-    - id: msteams-mcp
-      name: '@deepseek-ai/dsh-mcp-client'
+    - id: mr-grant-msteams-mcp
+      name: '@mr-grant/msteams-mcp'
       config:
         serverName: msteams
         transport: stdio
